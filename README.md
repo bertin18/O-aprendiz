@@ -44,7 +44,7 @@ python -m aprendiz analisar --batch   # o restante, em lote (metade do preço)
 python -m aprendiz analisar --batch   # rode de novo mais tarde para receber as fichas
 
 # 4. Revise
-python -m aprendiz exportar        # dados/fichas/*.json + dados/revisao_fase1.csv
+python -m aprendiz exportar        # dados/revisao.html (página visual) + CSV + JSON
 python -m aprendiz revisar <id> ok    # ou erro
 python -m aprendiz status          # acerto da revisão; meta da fase 1: 80%
 ```

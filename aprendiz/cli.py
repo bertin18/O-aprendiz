@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from . import db, midia
 from .config import DADOS, MODELO
+from .relatorio import gerar_html
 from .ficha import Ficha, Medidas, Metricas
 
 
@@ -186,7 +187,7 @@ def cmd_exportar(a):
         (pasta / f"{r['video_id']}.json").write_text(json.dumps(f, ensure_ascii=False, indent=2), encoding="utf-8")
         an, me = f["analise"], f["medidas"]
         linhas.append({
-            "video_id": r["video_id"], "url": f["url"], "views": f["metricas"]["views"],
+            "video_id": r["video_id"], "url": f["url"], "tema": an["tema"], "views": f["metricas"]["views"],
             "duracao_s": me["duracao_s"], "cortes_por_min": me["cortes_por_minuto"],
             "tipo_gancho": an["gancho"]["tipo"], "gancho_fala": an["gancho"]["fala"],
             "gancho_texto": an["gancho"]["texto_na_tela"], "formato": an["estrutura"]["formato"],
@@ -200,11 +201,26 @@ def cmd_exportar(a):
             w = csv.DictWriter(fh, fieldnames=list(linhas[0]))
             w.writeheader()
             w.writerows(linhas)
-    out({"fichas": len(linhas), "pasta_fichas": str(pasta), "planilha": str(csv_path)})
+    html_path = DADOS / "revisao.html"
+    nichos = {f.get("nicho") for f in map(lambda r: json.loads(r["ficha"]), con.execute("SELECT ficha FROM fichas"))} - {None}
+    html_path.write_text(gerar_html(linhas, ", ".join(sorted(nichos)) or None, db.agora()[:10], "fase1"), encoding="utf-8")
+    out({"fichas": len(linhas), "pasta_fichas": str(pasta), "planilha": str(csv_path), "pagina": str(html_path),
+         "dica": "Abra a página com dois cliques, revise e use 'Baixar revisões'; depois: revisar --arquivo revisoes.csv"})
 
 
 def cmd_revisar(a):
     con = db.conectar()
+    if a.arquivo:  # CSV baixado da página de revisão: video_id,revisao,comentario
+        gravadas = 0
+        with open(a.arquivo, encoding="utf-8-sig") as fh:
+            for l in csv.DictReader(fh):
+                if l.get("revisao") in ("ok", "erro"):
+                    gravadas += con.execute("UPDATE fichas SET revisao=? WHERE video_id=?", (l["revisao"], l["video_id"])).rowcount
+        con.commit()
+        out({"revisoes_gravadas": gravadas})
+        return
+    if not (a.video_id and a.resultado in ("ok", "erro")):
+        sys.exit("Use: revisar VIDEO_ID ok|erro  ou  revisar --arquivo revisoes.csv")
     n = con.execute("UPDATE fichas SET revisao=? WHERE video_id=?", (a.resultado, a.video_id)).rowcount
     con.commit()
     out({"video_id": a.video_id, "revisao": a.resultado if n else None, "ok": bool(n)})
@@ -249,7 +265,8 @@ def main(argv=None):
 
     sub.add_parser("exportar").set_defaults(f=cmd_exportar)
     s = sub.add_parser("revisar"); s.set_defaults(f=cmd_revisar)
-    s.add_argument("video_id"); s.add_argument("resultado", choices=["ok", "erro"])
+    s.add_argument("video_id", nargs="?"); s.add_argument("resultado", nargs="?", choices=["ok", "erro"])
+    s.add_argument("--arquivo", help="CSV baixado da página de revisão")
     sub.add_parser("status").set_defaults(f=cmd_status)
 
     a = p.parse_args(argv)
