@@ -4,4 +4,5 @@ yt-dlp[default,curl-cffi]>=2026.12.6   # curl-cffi: necessário para o TikTok
 scenedetect>=0.7.4
 opencv-python-headless>=4.10
 faster-whisper>=1.1   # transcrição local (Whisper); opcional
+av<19                  # PyAV 19 quebra o faster-whisper 1.2
 python-dotenv>=1.0
