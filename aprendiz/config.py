@@ -1,0 +1,25 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+DADOS = Path(os.getenv("APRENDIZ_DADOS", "./dados")).resolve()
+DB_PATH = DADOS / "aprendiz.sqlite"
+MIDIA = DADOS / "midia"
+MODELO = os.getenv("APRENDIZ_MODELO", "claude-opus-5-5")
+WHISPER = os.getenv("APRENDIZ_WHISPER", "small")
+
+# Limites de custo definidos no plano
+DURACAO_MAX_S = 90
+FRAMES_GANCHO = 4          # frames nos 3 primeiros segundos
+FRAMES_MAX = 16            # teto de frames enviados ao modelo
+LARGURA_FRAME = 512        # px; frames menores custam menos tokens
+
+# Preço por milhão de tokens (entrada, saída) em USD. Confira a tabela oficial.
+PRECOS = {
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-haiku-5-5": (0.10, 0.50),
+}

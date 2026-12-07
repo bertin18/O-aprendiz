@@ -1,0 +1,7 @@
+.env
+.venv/
+dados/
+dados_teste/
+__pycache__/
+*.pyc
+urls.txt

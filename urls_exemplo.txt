@@ -1,0 +1,2 @@
+# Um link de vídeo do TikTok por linha. Linhas com # são ignoradas.
+# https://www.tiktok.com/@conta/video/1234567890123456789

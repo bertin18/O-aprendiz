@@ -1,0 +1,8 @@
+# Copie para .env e preencha.
+ANTHROPIC_API_KEY=
+# Modelo da análise (padrão: claude-opus-5-5)
+APRENDIZ_MODELO=claude-opus-5-5
+# Pasta de dados (SQLite + vídeos + frames)
+APRENDIZ_DADOS=./dados
+# Tamanho do Whisper: tiny, base, small, medium
+APRENDIZ_WHISPER=small
