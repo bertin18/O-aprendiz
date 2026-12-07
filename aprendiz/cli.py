@@ -3,6 +3,7 @@
   python -m aprendiz adicionar URL [URL...] --nicho finanças   (ou --arquivo urls.txt)
   python -m aprendiz processar     baixa, corta cenas, extrai frames, transcreve
   python -m aprendiz analisar      uma chamada ao modelo por vídeo -> ficha JSON
+  python -m aprendiz analisar --batch [--esperar]   o mesmo em lote, pela metade do preço
   python -m aprendiz rodar         processar + analisar
   python -m aprendiz exportar      fichas em JSON + planilha CSV para revisão manual
   python -m aprendiz revisar ID ok|erro
@@ -72,6 +73,17 @@ def _carregar(con, vid):
     return v, m
 
 
+def _salvar(con, vid, v, medidas, analise, uso):
+    ficha = Ficha(
+        video_id=vid, url=v["url"], nicho=v["nicho"],
+        metricas=Metricas(**{k: v[k] for k in ("views", "likes", "comentarios", "compartilhamentos")}),
+        medidas=Medidas(**medidas), analise=analise,
+    )
+    db.salvar_ficha(con, vid, ficha.model_dump(), uso["modelo"], uso["tokens_entrada"], uso["tokens_saida"], uso["custo_usd"])
+    db.marcar(con, vid, "analisado")
+    return {"id": vid, "ok": True, **uso}
+
+
 def _analisar_um(vid, modelo, simular):
     from .analise import analisar
 
@@ -83,21 +95,69 @@ def _analisar_um(vid, modelo, simular):
         analise, uso = analise_falsa(medidas), {"modelo": "simulado", "tokens_entrada": 0, "tokens_saida": 0, "custo_usd": 0.0}
     else:
         analise, uso = analisar(v, m, medidas, modelo)
-    ficha = Ficha(
-        video_id=vid, url=v["url"], nicho=v["nicho"],
-        metricas=Metricas(**{k: v[k] for k in ("views", "likes", "comentarios", "compartilhamentos")}),
-        medidas=Medidas(**medidas), analise=analise,
-    )
-    db.salvar_ficha(con, vid, ficha.model_dump(), uso["modelo"], uso["tokens_entrada"], uso["tokens_saida"], uso["custo_usd"])
-    db.marcar(con, vid, "analisado")
-    return {"id": vid, "ok": True, **uso}
+    return _salvar(con, vid, v, medidas, analise, uso)
 
 
-def cmd_analisar(a):
-    con = db.conectar()
+def _pendentes(con, a):
     filtro = "" if a.refazer else "AND id NOT IN (SELECT video_id FROM fichas)"
     ids = [r[0] for r in con.execute(
         f"SELECT id FROM videos WHERE id IN (SELECT video_id FROM midia) {filtro} LIMIT ?", (a.limite,))]
+    return [i for i in ids if i not in db.videos_em_lotes_abertos(con)]
+
+
+def _resumo(res):
+    custo = sum(r.get("custo_usd", 0) for r in res)
+    return {"custo_total_usd": round(custo, 4),
+            "custo_medio_usd": round(custo / max(1, sum(r.get("ok", False) for r in res)), 4)}
+
+
+def _receber_lotes(con):
+    from . import lote
+
+    res, rodando = [], []
+    for lote_id, vid, analise, uso, erro in lote.receber(con):
+        if vid is None:
+            rodando.append({"lote": lote_id, "status": erro})
+            continue
+        try:
+            if erro:
+                raise RuntimeError(erro)
+            v, m = _carregar(con, vid)
+            res.append(_salvar(con, vid, v, midia.medir(v["duracao_s"], m["cortes"], m["transcricao"]), analise, uso))
+        except Exception as e:
+            db.marcar(con, vid, "erro", f"lote {lote_id}: {e}"[:500])
+            res.append({"id": vid, "ok": False, "erro": str(e)[:300]})
+    return res, rodando
+
+
+def cmd_analisar_lote(a):
+    """Recebe os lotes que terminaram, envia os vídeos pendentes e, com --esperar, aguarda o fim."""
+    import time
+
+    from . import lote
+
+    con = db.conectar()
+    recebidos, _ = _receber_lotes(con)
+    itens = []
+    for vid in _pendentes(con, a):
+        v, m = _carregar(con, vid)
+        itens.append((vid, v, m, midia.medir(v["duracao_s"], m["cortes"], m["transcricao"])))
+    enviados = lote.enviar(con, itens, a.modelo) if itens else []
+    while a.esperar and lote.abertos(con):
+        time.sleep(60)
+        novos, rodando = _receber_lotes(con)
+        recebidos += novos
+        print(json.dumps({"aguardando": rodando}, ensure_ascii=False), file=sys.stderr)
+    rodando = lote.abertos(con)
+    out({"recebidos": recebidos, **_resumo(recebidos), "lotes_enviados": enviados, "lotes_abertos": rodando,
+         "dica": "Rode de novo `analisar --batch` mais tarde para receber os lotes abertos." if rodando else None})
+
+
+def cmd_analisar(a):
+    if a.batch and not a.simular:
+        return cmd_analisar_lote(a)
+    con = db.conectar()
+    ids = _pendentes(con, a)
     res = []
     with ThreadPoolExecutor(max_workers=a.paralelo) as pool:
         futs = {pool.submit(_analisar_um, vid, a.modelo, a.simular): vid for vid in ids}
@@ -108,9 +168,7 @@ def cmd_analisar(a):
             except Exception as e:
                 db.marcar(con, vid, "erro", f"analisar: {e}"[:500])
                 res.append({"id": vid, "ok": False, "erro": str(e)[:300]})
-    custo = sum(r.get("custo_usd", 0) for r in res)
-    out({"analisados": res, "custo_total_usd": round(custo, 4),
-         "custo_medio_usd": round(custo / max(1, sum(r["ok"] for r in res)), 4)})
+    out({"analisados": res, **_resumo(res)})
 
 
 def cmd_rodar(a):
@@ -164,6 +222,7 @@ def cmd_status(a):
         "custo_total_usd": round(total or 0, 4),
         "custo_medio_por_video_usd": round(medio or 0, 4),
         "projecao_500_videos_semana_usd": round((medio or 0) * 500, 2),
+        "lotes_abertos": [r[0] for r in con.execute("SELECT id FROM lotes WHERE status='enviado'")],
         "revisao": {"revisadas": revisadas or 0, "corretas": ok or 0,
                     "acerto": round(ok / revisadas, 3) if revisadas else None, "meta_fase1": 0.8},
         "erros": [dict(r) for r in con.execute("SELECT id, erro FROM videos WHERE status='erro'")],
@@ -185,6 +244,8 @@ def main(argv=None):
         s.add_argument("--modelo", default=MODELO)
         s.add_argument("--refazer", action="store_true")
         s.add_argument("--simular", action="store_true", help="Ficha falsa, sem chamar o modelo (teste do pipeline)")
+        s.add_argument("--batch", action="store_true", help="Analisa em lote (Batch API): metade do preço, resposta em até 24 h")
+        s.add_argument("--esperar", action="store_true", help="Com --batch: espera os lotes terminarem e já salva as fichas")
 
     sub.add_parser("exportar").set_defaults(f=cmd_exportar)
     s = sub.add_parser("revisar"); s.set_defaults(f=cmd_revisar)

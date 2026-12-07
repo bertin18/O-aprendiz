@@ -41,6 +41,14 @@ CREATE TABLE IF NOT EXISTS fichas (
     analisado_em  TEXT,
     revisao       TEXT             -- ok | erro | null (revisão manual da fase 1)
 );
+CREATE TABLE IF NOT EXISTS lotes (
+    id            TEXT PRIMARY KEY,          -- id do lote na Batch API (msgbatch_...)
+    modelo        TEXT,
+    video_ids     TEXT NOT NULL,             -- JSON: vídeos enviados neste lote
+    status        TEXT NOT NULL DEFAULT 'enviado',  -- enviado | recebido
+    criado_em     TEXT NOT NULL,
+    recebido_em   TEXT
+);
 """
 
 
@@ -90,3 +98,10 @@ def salvar_ficha(con, video_id, ficha: dict, modelo, tin, tout, custo):
         (video_id, json.dumps(ficha, ensure_ascii=False), modelo, tin, tout, custo, agora()),
     )
     con.commit()
+
+
+def videos_em_lotes_abertos(con) -> set[str]:
+    ids: set[str] = set()
+    for r in con.execute("SELECT video_ids FROM lotes WHERE status='enviado'"):
+        ids.update(json.loads(r[0]))
+    return ids

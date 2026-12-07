@@ -11,7 +11,7 @@ Analisa vídeos do TikTok e gera uma **ficha JSON por vídeo**: gancho dos 3 pri
 | Cortes de cena | PySceneDetect | instantes de cada corte, cortes por minuto |
 | Frames | FFmpeg | 4 frames nos 3 s iniciais + 1 após cada corte (máx. 16, 512 px) |
 | Transcrição | Whisper local (faster-whisper) | fala com tempos |
-| Análise | Claude (1 chamada por vídeo, saída em JSON validada) | bloco `analise` da ficha |
+| Análise | Claude Haiku 5.5 (1 pedido por vídeo, em lote pela Batch API, saída em JSON validada) | bloco `analise` da ficha |
 
 Números (duração, cortes, palavras por minuto) são medidos por código, nunca estimados pelo modelo. Todo o estado fica em `dados/aprendiz.sqlite`, e cada comando pode rodar de novo sem duplicar nada.
 
@@ -40,7 +40,8 @@ python -m aprendiz analisar --simular --limite 1
 # 3. Analise de verdade (comece com 3 vídeos para medir o custo)
 python -m aprendiz analisar --refazer --limite 3
 python -m aprendiz status          # custo médio por vídeo e projeção para 500/semana
-python -m aprendiz analisar        # o restante
+python -m aprendiz analisar --batch   # o restante, em lote (metade do preço)
+python -m aprendiz analisar --batch   # rode de novo mais tarde para receber as fichas
 
 # 4. Revise
 python -m aprendiz exportar        # dados/fichas/*.json + dados/revisao_fase1.csv
@@ -48,11 +49,22 @@ python -m aprendiz revisar <id> ok    # ou erro
 python -m aprendiz status          # acerto da revisão; meta da fase 1: 80%
 ```
 
+## Análise em lote (Batch API)
+
+`analisar --batch` manda os vídeos pendentes num lote da Message Batches API: **metade do preço**, com resposta em até 24 h (em geral menos de 1 h). Cada execução primeiro recebe os lotes que terminaram, salva as fichas e só então envia os vídeos que ainda faltam. Vídeos que já estão num lote aberto não são enviados de novo, e os que falharam voltam para a fila na próxima execução.
+
+- `analisar --batch --esperar` espera os lotes terminarem (checa a cada minuto) e já salva as fichas.
+- Lotes acima de 200 MB são divididos sozinhos (o limite da API é 256 MB).
+- `status` mostra os lotes ainda abertos.
+- Sem `--batch`, a análise é na hora, pelo preço cheio. Use para testes e vídeos urgentes.
+
+Custo estimado com Haiku 5.5 em lote: ~US$0,002 por vídeo (~US$1 para 500 vídeos). Para reanalisar os vídeos mais importantes com o Opus: `analisar --refazer --modelo claude-opus-5-5 --limite 20`.
+
 Critério para avançar à fase 2: fichas corretas em pelo menos 80% da revisão manual.
 
 ## Configuração (.env)
 
-- `APRENDIZ_MODELO`: modelo da análise (padrão `claude-opus-5-5`). Para baratear, teste `claude-sonnet-5-5` e compare o acerto.
+- `APRENDIZ_MODELO`: modelo da análise (padrão `claude-haiku-5-5`, o mais barato). Se o acerto da revisão ficar baixo, compare com `claude-sonnet-5-5` ou `claude-opus-5-5`.
 - `APRENDIZ_WHISPER`: `tiny`, `base`, `small` (padrão) ou `medium`. Maior é mais preciso e mais lento.
 - `APRENDIZ_DADOS`: pasta dos dados (padrão `./dados`).
 
