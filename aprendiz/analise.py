@@ -42,28 +42,33 @@ def montar_conteudo(video: dict, midia: dict, medidas: dict) -> list[dict]:
     return conteudo
 
 
-def custo(modelo: str, tin: int, tout: int) -> float:
+# Modelos com fallback do lado do servidor (o Haiku 5.5 não tem; a Batch API rejeita `fallbacks`).
+_COM_FALLBACK = ("claude-opus-", "claude-sonnet-5-5", "claude-fable-")
+
+
+def custo(modelo: str, tin: int, tout: int, lote: bool = False) -> float:
     pin, pout = PRECOS.get(modelo, PRECOS["claude-opus-5-5"])
-    return round(tin / 1e6 * pin + tout / 1e6 * pout, 5)
+    valor = tin / 1e6 * pin + tout / 1e6 * pout
+    return round(valor * (0.5 if lote else 1.0), 5)   # Batch API: 50% de desconto
 
 
-def analisar(video: dict, midia: dict, medidas: dict, modelo: str = MODELO) -> tuple[AnaliseVideo, dict]:
-    import anthropic
-
-    client = anthropic.Anthropic()
-    resp = client.beta.messages.create(
-        model=modelo,
-        max_tokens=16000,
-        system=SISTEMA,
-        thinking={"type": "adaptive"},
-        output_config={
+def parametros(video: dict, midia: dict, medidas: dict, modelo: str = MODELO) -> dict:
+    """Corpo da requisição, igual na chamada direta e no lote."""
+    return {
+        "model": modelo,
+        "max_tokens": 16000,
+        "system": SISTEMA,
+        "thinking": {"type": "adaptive"},
+        "output_config": {
             "effort": "medium",
             "format": {"type": "json_schema", "schema": AnaliseVideo.model_json_schema()},
         },
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-        messages=[{"role": "user", "content": montar_conteudo(video, midia, medidas)}],
-    )
+        "messages": [{"role": "user", "content": montar_conteudo(video, midia, medidas)}],
+    }
+
+
+def interpretar(resp, lote: bool = False) -> tuple[AnaliseVideo, dict]:
+    """Resposta do modelo -> ficha validada + uso e custo."""
     if resp.stop_reason == "refusal":
         raise RuntimeError(f"Modelo recusou a análise: {resp.stop_details}")
     if resp.stop_reason == "max_tokens":
@@ -72,4 +77,18 @@ def analisar(video: dict, midia: dict, medidas: dict, modelo: str = MODELO) -> t
     analise = AnaliseVideo.model_validate_json(texto)
     tin = resp.usage.input_tokens + (resp.usage.cache_read_input_tokens or 0) + (resp.usage.cache_creation_input_tokens or 0)
     tout = resp.usage.output_tokens
-    return analise, {"modelo": resp.model, "tokens_entrada": tin, "tokens_saida": tout, "custo_usd": custo(resp.model, tin, tout)}
+    return analise, {"modelo": resp.model, "tokens_entrada": tin, "tokens_saida": tout,
+                     "custo_usd": custo(resp.model, tin, tout, lote)}
+
+
+def analisar(video: dict, midia: dict, medidas: dict, modelo: str = MODELO) -> tuple[AnaliseVideo, dict]:
+    """Chamada direta (resposta na hora, preço cheio)."""
+    import anthropic
+
+    client = anthropic.Anthropic()
+    params = parametros(video, midia, medidas, modelo)
+    if modelo.startswith(_COM_FALLBACK):
+        resp = client.beta.messages.create(**params, betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+    else:
+        resp = client.messages.create(**params)
+    return interpretar(resp)
