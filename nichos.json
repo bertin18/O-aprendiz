@@ -1,0 +1,33 @@
+{
+  "_como_usar": "Cada nicho tem um apelido (a chave), um nome, as hashtags que o definem e palavras que aparecem na legenda. Edite à vontade: nichos novos entram sozinhos nos comandos com --nicho.",
+  "gta6": {
+    "nome": "GTA 6",
+    "hashtags": ["gta6", "gtavi", "gta", "gtavicity", "rockstargames", "gtaonline"],
+    "palavras": ["gta 6", "gta vi", "grand theft auto", "vice city", "lucia e jason", "rockstar"]
+  },
+  "freefire": {
+    "nome": "Free Fire",
+    "hashtags": ["freefire", "ff", "freefirebrasil", "freefirebr", "garena", "freefiremax"],
+    "palavras": ["free fire", "garena", "booyah", "capa vermelha"]
+  },
+  "roblox": {
+    "nome": "Roblox",
+    "hashtags": ["roblox", "robloxbrasil", "robloxedit", "bladeball", "bloxfruits", "brookhaven"],
+    "palavras": ["roblox", "robux", "brookhaven", "blox fruits", "blade ball"]
+  },
+  "minecraft": {
+    "nome": "Minecraft",
+    "hashtags": ["minecraft", "minecraftbrasil", "minecraftmemes"],
+    "palavras": ["minecraft", "creeper"]
+  },
+  "curiosidades": {
+    "nome": "Curiosidades",
+    "hashtags": ["curiosidades", "curiosidade", "vocesabia", "fatos", "fatoscuriosos", "sabiaque"],
+    "palavras": ["você sabia", "voce sabia", "curiosidade", "fato curioso", "sabia que"]
+  },
+  "culturapop": {
+    "nome": "Cultura pop",
+    "hashtags": ["culturapop", "homemaranha", "spiderman", "strangerthings", "marvel", "dc", "filmes", "series", "anime", "netflix"],
+    "palavras": ["homem-aranha", "homem aranha", "stranger things", "marvel", "vingadores", "filme", "série", "anime"]
+  }
+}
