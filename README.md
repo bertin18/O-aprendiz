@@ -62,6 +62,20 @@ Custo estimado com Haiku 5.5 em lote: ~US$0,002 por vídeo (~US$1 para 500 víde
 
 Critério para avançar à fase 2: fichas corretas em pelo menos 80% da revisão manual.
 
+## Cache de prompt
+
+As instruções fixas da análise vão com `cache_control`. Quando há acerto de cache, essa parte é cobrada a cerca de 5% do preço de entrada (escrita no cache custa 1,25x). O custo registrado em `fichas.custo_usd` já separa entrada normal, escrita e leitura de cache, e o retorno de `analisar` mostra `tokens_cache_lidos`. Se esse número ficar em zero, o prefixo está abaixo do mínimo cacheável e nada muda no custo.
+
+## Fase 3: padrões
+
+```bash
+python -m aprendiz padroes                 # todos os vídeos com ficha e views
+python -m aprendiz padroes --dias 60       # só os últimos 60 dias, como o plano sugere
+python -m aprendiz padroes --nicho games
+```
+
+Divide os vídeos na mediana de views e compara os dois grupos. Para traços de categoria (tipo de gancho, formato, áudio, texto na tela, payoff, loop, fala) mostra a fatia em cada grupo e a diferença em pontos percentuais. Para números (duração, cortes por minuto, duração do plano, primeiro corte, palavras por minuto) mostra medianas, intervalo interquartil e o efeito (rank-biserial, de -1 a 1). Os p-valores passam por correção de Bonferroni, e `destaques` lista só o que sobra depois dela. A saída traz avisos: associação não é causa, e o tamanho da conta pesa nas views.
+
 ## Configuração (.env)
 
 - `APRENDIZ_MODELO`: modelo da análise (padrão `claude-haiku-5-5`, o mais barato). Se o acerto da revisão ficar baixo, compare com `claude-sonnet-5-5` ou `claude-opus-5-5`.

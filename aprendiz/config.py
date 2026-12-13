@@ -17,10 +17,10 @@ FRAMES_GANCHO = 4          # frames nos 3 primeiros segundos
 FRAMES_MAX = 16            # teto de frames enviados ao modelo
 LARGURA_FRAME = 512        # px; frames menores custam menos tokens
 
-# Preço por milhão de tokens (entrada, saída) em USD, sem desconto. Confira a tabela oficial.
-# No lote (Batch API) o custo é a metade; analise.custo aplica o desconto.
+# Preço por milhão de tokens (entrada, saída, leitura de cache) em USD, sem desconto. Confira a tabela oficial.
+# Escrita de cache custa 1,25x a entrada. No lote (Batch API) tudo custa a metade; analise.custo aplica.
 PRECOS = {
-    "claude-opus-5-5": (4.00, 20.00),
-    "claude-sonnet-5-5": (2.00, 10.00),
-    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-opus-5-5": (4.00, 20.00, 0.20),
+    "claude-sonnet-5-5": (2.00, 10.00, 0.10),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01),
 }
