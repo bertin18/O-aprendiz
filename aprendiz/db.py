@@ -41,6 +41,13 @@ CREATE TABLE IF NOT EXISTS fichas (
     analisado_em  TEXT,
     revisao       TEXT             -- ok | erro | null (revisão manual da fase 1)
 );
+CREATE TABLE IF NOT EXISTS video_nichos (
+    video_id      TEXT NOT NULL REFERENCES videos(id),
+    nicho         TEXT NOT NULL,             -- apelido do nichos.json (gta6, freefire...)
+    origem        TEXT NOT NULL DEFAULT 'manual',  -- manual (--nicho ou marca na lista) | auto (legenda)
+    PRIMARY KEY (video_id, nicho)
+);
+CREATE INDEX IF NOT EXISTS idx_video_nichos_nicho ON video_nichos(nicho);
 CREATE TABLE IF NOT EXISTS lotes (
     id            TEXT PRIMARY KEY,          -- id do lote na Batch API (msgbatch_...)
     modelo        TEXT,
@@ -61,7 +68,38 @@ def conectar() -> sqlite3.Connection:
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    _migrar_nichos(con)
     return con
+
+
+def _migrar_nichos(con):
+    """Bancos antigos só tinham videos.nicho (texto livre): copia para video_nichos uma vez."""
+    from .nichos import selecionar
+
+    orfaos = con.execute("SELECT id, nicho FROM videos WHERE nicho IS NOT NULL AND nicho != '' "
+                         "AND id NOT IN (SELECT video_id FROM video_nichos)").fetchall()
+    for vid, texto in orfaos:
+        gravar_nichos(con, vid, selecionar(texto), "manual", commit=False)
+    if orfaos:
+        con.commit()
+
+
+def gravar_nichos(con, video_id, nichos, origem="manual", substituir=False, commit=True):
+    """Liga o vídeo aos nichos. videos.nicho guarda o principal (o primeiro), para as fichas e o modelo."""
+    if substituir:
+        con.execute("DELETE FROM video_nichos WHERE video_id=? AND origem=?", (video_id, origem))
+    for n in nichos:
+        con.execute("INSERT OR IGNORE INTO video_nichos (video_id, nicho, origem) VALUES (?,?,?)", (video_id, n, origem))
+    principal = con.execute("SELECT nicho FROM video_nichos WHERE video_id=? ORDER BY origem='auto', rowid LIMIT 1",
+                            (video_id,)).fetchone()
+    con.execute("UPDATE videos SET nicho=? WHERE id=?", (principal[0] if principal else None, video_id))
+    if commit:
+        con.commit()
+
+
+def nichos_do_video(con, video_id) -> list[str]:
+    return [r[0] for r in con.execute("SELECT nicho FROM video_nichos WHERE video_id=? ORDER BY origem='auto', rowid",
+                                      (video_id,))]
 
 
 def upsert_video(con, **campos):

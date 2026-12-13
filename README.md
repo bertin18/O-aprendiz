@@ -30,8 +30,9 @@ A chave da API sai em https://platform.claude.com (Console, separado do claude.a
 ## Roteiro da fase 1
 
 ```bash
-# 1. Coloque 20 links de vídeos em alta do nicho em urls.txt
-python -m aprendiz adicionar --arquivo urls.txt --nicho "seu nicho"
+# 1. Escolha os nichos e coloque links de vídeos em alta deles em urls.txt
+python -m aprendiz nichos --links          # nichos disponíveis e páginas de hashtag para coletar
+python -m aprendiz adicionar --arquivo urls.txt --nicho gta6,freefire
 
 # 2. Teste o pipeline sem gastar com o modelo
 python -m aprendiz processar
@@ -48,6 +49,32 @@ python -m aprendiz exportar        # dados/revisao.html (página visual) + CSV +
 python -m aprendiz revisar <id> ok    # ou erro
 python -m aprendiz status          # acerto da revisão; meta da fase 1: 80%
 ```
+
+## Nichos da pesquisa
+
+Você escolhe um ou vários nichos, e a coleta, a análise, os relatórios e os padrões ficam só neles. Os nichos ficam em `nichos.json`, com nome, hashtags e palavras de cada um (vêm GTA 6, Free Fire, Roblox, Minecraft, Curiosidades e Cultura pop). Edite o arquivo para criar ou ajustar nichos.
+
+```bash
+python -m aprendiz nichos --links                      # catálogo, vídeos por nicho e links de hashtag do TikTok
+python -m aprendiz rodar --nicho gta6,freefire         # processa e analisa só esses dois nichos
+python -m aprendiz status --nicho curiosidades         # contagens, custo e acerto só de curiosidades
+python -m aprendiz exportar --nicho gta6               # planilha e página de revisão só de GTA 6
+python -m aprendiz padroes --nicho gta6,freefire --por-nicho   # um relatório de padrões por nicho, para comparar
+```
+
+- **Todos os comandos** aceitam `--nicho` com um ou mais nichos separados por vírgula. Vale o apelido (`gta6`), o nome (`"Free Fire"`) ou uma hashtag do nicho (`gtavi`). Sem a opção, vale `APRENDIZ_NICHOS` no `.env`; vazio quer dizer todos.
+- **Um vídeo pode estar em mais de um nicho.** Em `adicionar`, ele entra nos nichos de `--nicho`, nos marcados na própria linha (`@conta/video/123 # gta6,curiosidades`) e nos que a legenda indica pelas hashtags e palavras do `nichos.json`. A marca antiga `# pop` vale como `culturapop`.
+- `adicionar --so-selecionados` pula os vídeos que não são dos nichos escolhidos.
+- `nichos --reclassificar` refaz a classificação automática pela legenda depois que você muda o `nichos.json` (os nichos marcados à mão não mudam).
+- `status` mostra vídeos, fichas, custo e acerto da revisão de cada nicho em `por_nicho`. A ficha JSON, a planilha e a página de revisão trazem os nichos de cada vídeo, e o modelo recebe o nome do nicho como contexto.
+- O ranqueador de candidatos também filtra por nicho e garante uma cota de cada um:
+
+```bash
+python ferramentas/ranquear_candidatos.py candidatos.txt --top 20 --nicho gta6,freefire --por-nicho 8
+python -m aprendiz adicionar --arquivo urls.txt     # o urls.txt já sai com o nicho de cada link
+```
+
+Bancos antigos são convertidos sozinhos: o texto de `--nicho` que já estava em cada vídeo vira um nicho na tabela nova `video_nichos`.
 
 ## Foco em vídeos de alto desempenho
 
@@ -91,7 +118,8 @@ As instruções fixas da análise vão com `cache_control`. Quando há acerto de
 ```bash
 python -m aprendiz padroes                 # todos os vídeos com ficha e views
 python -m aprendiz padroes --dias 60       # só os últimos 60 dias, como o plano sugere
-python -m aprendiz padroes --nicho games
+python -m aprendiz padroes --nicho gta6,freefire              # os dois nichos juntos
+python -m aprendiz padroes --nicho gta6,freefire --por-nicho  # um relatório para cada
 ```
 
 Divide os vídeos na mediana de views e compara os dois grupos. Para traços de categoria (tipo de gancho, formato, áudio, texto na tela, payoff, loop, fala) mostra a fatia em cada grupo e a diferença em pontos percentuais. Para números (duração, cortes por minuto, duração do plano, primeiro corte, palavras por minuto) mostra medianas, intervalo interquartil e o efeito (rank-biserial, de -1 a 1). Os p-valores passam por correção de Bonferroni, e `destaques` lista só o que sobra depois dela. A saída traz avisos: associação não é causa, e o tamanho da conta pesa nas views.
@@ -101,6 +129,8 @@ Divide os vídeos na mediana de views e compara os dois grupos. Para traços de 
 - `APRENDIZ_MODELO`: modelo da análise (padrão `claude-haiku-5-5`, o mais barato). Se o acerto da revisão ficar baixo, compare com `claude-sonnet-5-5` ou `claude-opus-5-5`.
 - `APRENDIZ_WHISPER`: `tiny`, `base`, `small` (padrão) ou `medium`. Maior é mais preciso e mais lento.
 - `APRENDIZ_DADOS`: pasta dos dados (padrão `./dados`).
+- `APRENDIZ_NICHOS`: nichos padrão de todos os comandos, separados por vírgula (ex.: `gta6,freefire`). Vazio = todos.
+- `APRENDIZ_NICHOS_ARQUIVO`: outro catálogo de nichos no lugar do `nichos.json`.
 - `APRENDIZ_MIN_VIEWS`: mínimo de views para entrar na análise (padrão `580000`).
 - `APRENDIZ_MIN_ENGAJAMENTO`: mínimo de (likes + comentários + compartilhamentos) / views (padrão `0.05`).
 

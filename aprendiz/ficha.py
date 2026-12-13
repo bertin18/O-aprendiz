@@ -105,7 +105,8 @@ class Desempenho(_Base):
 class Ficha(_Base):
     video_id: str
     url: str
-    nicho: str | None
+    nicho: str | None = Field(description="Nicho principal (apelido do nichos.json)")
+    nichos: list[str] = Field(default_factory=list, description="Todos os nichos do vídeo")
     metricas: Metricas
     desempenho: Desempenho | None = None
     medidas: Medidas

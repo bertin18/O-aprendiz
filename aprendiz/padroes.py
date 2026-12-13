@@ -80,13 +80,13 @@ def _data(v: dict) -> datetime | None:
         return None
 
 
-def carregar(con, nicho: str | None = None, dias: int | None = None) -> list[dict]:
+def carregar(con, nichos: list[str] | None = None, dias: int | None = None) -> list[dict]:
+    """Fichas reais com views. `nichos`: só vídeos de algum desses nichos (vazio = todos)."""
+    from .nichos import filtro_sql
+
+    sql, args = filtro_sql(nichos or [], "v.id")
     sql = ("SELECT v.*, f.ficha FROM fichas f JOIN videos v ON v.id = f.video_id "
-           "WHERE f.modelo != 'simulado' AND v.views IS NOT NULL")
-    args = []
-    if nicho:
-        sql += " AND v.nicho = ?"
-        args.append(nicho)
+           "WHERE f.modelo != 'simulado' AND v.views IS NOT NULL" + sql)
     linhas = [dict(r) for r in con.execute(sql, args)]
     if dias:
         corte = datetime.now(timezone.utc) - timedelta(days=dias)

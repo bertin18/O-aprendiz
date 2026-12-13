@@ -11,6 +11,11 @@ MIDIA = DADOS / "midia"
 MODELO = os.getenv("APRENDIZ_MODELO", "claude-haiku-5-5")
 WHISPER = os.getenv("APRENDIZ_WHISPER", "small")
 
+# Nichos da pesquisa (catálogo em nichos.json). APRENDIZ_NICHOS escolhe os nichos padrão de todos os
+# comandos, separados por vírgula (ex.: gta6,freefire); vazio = todos. --nicho na linha de comando vence.
+NICHOS_ARQUIVO = Path(os.getenv("APRENDIZ_NICHOS_ARQUIVO", Path(__file__).resolve().parent.parent / "nichos.json"))
+NICHOS_PADRAO = os.getenv("APRENDIZ_NICHOS", "")
+
 # Filtro de desempenho: só entram na análise vídeos com muita visualização e engajamento.
 # 580 mil views separou 100% dos acertos e erros na revisão de dez/2026 (rode `calibrar` para conferir).
 # Engajamento = (likes + comentários + compartilhamentos) / views; 5% barra views compradas ou sem reação.

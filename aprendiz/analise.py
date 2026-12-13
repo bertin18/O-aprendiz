@@ -6,6 +6,7 @@ from pathlib import Path
 from .config import MODELO, PRECOS
 from .engajamento import indicadores
 from .ficha import AnaliseVideo
+from .nichos import nome as nome_nicho
 
 SISTEMA = """Você analisa vídeos curtos do TikTok de alto desempenho (muitas visualizações e muito engajamento) para descobrir o que os fez performar.
 Recebe frames com o instante (em segundos), a transcrição com tempos, a legenda, medidas calculadas por código e o desempenho público (views, taxas de likes, comentários e compartilhamentos, views por dia).
@@ -33,7 +34,7 @@ def montar_conteudo(video: dict, midia: dict, medidas: dict) -> list[dict]:
     transcricao = "\n".join(f"[{s['inicio']:.1f}-{s['fim']:.1f}] {s['texto']}" for s in midia["transcricao"]) or "(sem fala detectada)"
     contexto = {
         "legenda": video.get("legenda"),
-        "nicho": video.get("nicho"),
+        "nicho": ", ".join(filter(None, map(nome_nicho, video.get("nichos") or [video.get("nicho")]))) or None,
         "medidas_calculadas": medidas,
         "desempenho": indicadores(video.get("views"), video.get("likes"), video.get("comentarios"),
                                   video.get("compartilhamentos"), video.get("publicado_em")),

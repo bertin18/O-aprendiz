@@ -74,7 +74,7 @@ function cards(){const g=document.getElementById('grade');g.innerHTML='';
 const pq=(v.por_que_funciona||'').split(' | ').filter(Boolean);const c=document.createElement('article');c.className='card '+r;
 c.innerHTML=`<div class="topo"><a href="${esc(v.url)}" target="_blank" rel="noopener">${esc(conta(v.url))} ↗</a><span class="views">${fmt(v.views)}</span></div>
 ${v.tema?`<div>${esc(v.tema)}</div>`:''}
-<div class="tags"><span class="tag">🎣 ${esc(rot(v.tipo_gancho))}</span><span class="tag">🎬 ${esc(rot(v.formato))}</span><span class="tag">🔊 ${esc(rot(v.audio))}</span><span class="tag">confiança ${esc(v.confianca)}</span></div>
+<div class="tags">${v.nichos?`<span class="tag">🏷 ${esc(v.nichos)}</span>`:''}<span class="tag">🎣 ${esc(rot(v.tipo_gancho))}</span><span class="tag">🎬 ${esc(rot(v.formato))}</span><span class="tag">🔊 ${esc(rot(v.audio))}</span><span class="tag">confiança ${esc(v.confianca)}</span></div>
 <div class="gancho"><small>Gancho (3 primeiros segundos)</small>${esc(v.gancho_fala||v.gancho_texto||'(sem fala nem texto)')}${v.gancho_fala&&v.gancho_texto?`<br><small style="margin-top:4px">Texto na tela: ${esc(v.gancho_texto)}</small>`:''}</div>
 ${pq.length?`<ul class="porque">${pq.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`:''}
 <div class="nums"><span>⏱ ${Math.round(v.duracao_s||0)}s</span><span>✂ ${v.cortes_por_min??'—'} cortes/min</span></div>
