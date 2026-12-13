@@ -8,6 +8,7 @@
   python -m aprendiz exportar      fichas em JSON + planilha CSV para revisão manual
   python -m aprendiz revisar ID ok|erro
   python -m aprendiz calibrar      métricas dos revisados ok x erro e mínimo de views sugerido
+  python -m aprendiz padroes       fase 3: traços dos vídeos acima x abaixo da mediana
   python -m aprendiz status        contagens, custo por vídeo e acerto da revisão
 """
 import argparse
@@ -314,6 +315,13 @@ def cmd_status(a):
     })
 
 
+def cmd_padroes(a):
+    from . import padroes
+
+    con = db.conectar()
+    out(padroes.analisar(padroes.carregar(con, a.nicho, a.dias)))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="aprendiz", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -342,6 +350,9 @@ def main(argv=None):
     s.add_argument("--arquivo", help="CSV baixado da página de revisão")
     sub.add_parser("calibrar", help="Compara métricas de ok x erro e sugere o mínimo de views").set_defaults(f=cmd_calibrar)
     sub.add_parser("status").set_defaults(f=cmd_status)
+    s = sub.add_parser("padroes", help="Fase 3: traços mais comuns nos vídeos acima da mediana de views")
+    s.set_defaults(f=cmd_padroes)
+    s.add_argument("--nicho"); s.add_argument("--dias", type=int, help="Só vídeos dos últimos N dias (o plano sugere 30 a 60)")
 
     a = p.parse_args(argv)
     a.f(a)

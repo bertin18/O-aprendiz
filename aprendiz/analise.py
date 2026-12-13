@@ -50,9 +50,13 @@ def montar_conteudo(video: dict, midia: dict, medidas: dict) -> list[dict]:
 _COM_FALLBACK = ("claude-opus-", "claude-sonnet-5-5", "claude-fable-")
 
 
-def custo(modelo: str, tin: int, tout: int, lote: bool = False) -> float:
-    pin, pout = PRECOS.get(modelo, PRECOS["claude-opus-5-5"])
-    valor = tin / 1e6 * pin + tout / 1e6 * pout
+def custo(modelo: str, usage, lote: bool = False) -> float:
+    """USD: entrada normal + escrita de cache (1,25x) + leitura de cache + saída. Lote = 50%."""
+    pin, pout, pcache = PRECOS.get(modelo, PRECOS["claude-opus-5-5"])
+    escrita = getattr(usage, "cache_creation_input_tokens", 0) or 0
+    leitura = getattr(usage, "cache_read_input_tokens", 0) or 0
+    valor = ((usage.input_tokens or 0) * pin + escrita * pin * 1.25 + leitura * pcache
+             + (usage.output_tokens or 0) * pout) / 1e6
     return round(valor * (0.5 if lote else 1.0), 5)   # Batch API: 50% de desconto
 
 
@@ -61,7 +65,9 @@ def parametros(video: dict, midia: dict, medidas: dict, modelo: str = MODELO) ->
     return {
         "model": modelo,
         "max_tokens": 16000,
-        "system": SISTEMA,
+        # Prefixo fixo, igual em todo vídeo: com cache_control, as instruções são lidas do
+        # cache (~5% do preço) quando há acerto. Abaixo do mínimo cacheável não dá erro, só não cacheia.
+        "system": [{"type": "text", "text": SISTEMA, "cache_control": {"type": "ephemeral"}}],
         "thinking": {"type": "adaptive"},
         "output_config": {
             "effort": "medium",
@@ -79,10 +85,11 @@ def interpretar(resp, lote: bool = False) -> tuple[AnaliseVideo, dict]:
         raise RuntimeError("Resposta cortada por max_tokens.")
     texto = next(b.text for b in resp.content if b.type == "text")
     analise = AnaliseVideo.model_validate_json(texto)
-    tin = resp.usage.input_tokens + (resp.usage.cache_read_input_tokens or 0) + (resp.usage.cache_creation_input_tokens or 0)
-    tout = resp.usage.output_tokens
-    return analise, {"modelo": resp.model, "tokens_entrada": tin, "tokens_saida": tout,
-                     "custo_usd": custo(resp.model, tin, tout, lote)}
+    u = resp.usage
+    lidos = u.cache_read_input_tokens or 0
+    tin = u.input_tokens + lidos + (u.cache_creation_input_tokens or 0)
+    return analise, {"modelo": resp.model, "tokens_entrada": tin, "tokens_saida": u.output_tokens,
+                     "tokens_cache_lidos": lidos, "custo_usd": custo(resp.model, u, lote)}
 
 
 def analisar(video: dict, midia: dict, medidas: dict, modelo: str = MODELO) -> tuple[AnaliseVideo, dict]:
