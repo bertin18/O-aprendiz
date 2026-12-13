@@ -4,16 +4,18 @@ import json
 from pathlib import Path
 
 from .config import MODELO, PRECOS
+from .engajamento import indicadores
 from .ficha import AnaliseVideo
 
-SISTEMA = """Você analisa vídeos curtos do TikTok para descobrir por que eles prendem a atenção.
-Recebe frames com o instante (em segundos), a transcrição com tempos, a legenda e medidas calculadas por código.
+SISTEMA = """Você analisa vídeos curtos do TikTok de alto desempenho (muitas visualizações e muito engajamento) para descobrir o que os fez performar.
+Recebe frames com o instante (em segundos), a transcrição com tempos, a legenda, medidas calculadas por código e o desempenho público (views, taxas de likes, comentários e compartilhamentos, views por dia).
 
 Regras:
 - Descreva só o que os frames e a transcrição mostram. Quando algo não puder ser visto (ex.: som em alta sem fala), diga em `limitacoes` e reduza `confianca`.
 - `gancho.fala` e `gancho.texto_na_tela` são literais, copiados do que aparece nos 3 primeiros segundos.
 - As etapas da estrutura cobrem o vídeo inteiro em ordem, com tempos coerentes com a duração.
-- `por_que_funciona` traz hipóteses ligadas a traços observáveis, não elogios genéricos.
+- `por_que_funciona` traz hipóteses ligadas a traços observáveis, não elogios genéricos. Quando o desempenho mostrar um sinal forte, ligue pelo menos uma hipótese a ele: compartilhamentos altos sugerem algo que a pessoa quer mandar para alguém (utilidade, humor, identificação); comentários altos sugerem pergunta aberta, polêmica ou pedido de opinião; likes altos com poucos comentários sugerem satisfação ou entretenimento puro. Cite o traço do vídeo que produz o sinal, não só o número.
+- Use os números de desempenho como vieram; nunca invente ou estime métricas.
 - `padroes_reutilizaveis` descreve estruturas aplicáveis a outros temas, nunca o texto ou as cenas do vídeo.
 - Escreva em português do Brasil."""
 
@@ -33,6 +35,8 @@ def montar_conteudo(video: dict, midia: dict, medidas: dict) -> list[dict]:
         "legenda": video.get("legenda"),
         "nicho": video.get("nicho"),
         "medidas_calculadas": medidas,
+        "desempenho": indicadores(video.get("views"), video.get("likes"), video.get("comentarios"),
+                                  video.get("compartilhamentos"), video.get("publicado_em")),
         "cortes_de_cena_s": midia["cortes"],
     }
     conteudo.append({"type": "text", "text": (

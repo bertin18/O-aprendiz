@@ -49,6 +49,26 @@ python -m aprendiz revisar <id> ok    # ou erro
 python -m aprendiz status          # acerto da revisão; meta da fase 1: 80%
 ```
 
+## Foco em vídeos de alto desempenho
+
+O aprendiz só analisa vídeos com **muita visualização e muito engajamento**, do mais forte para o mais fraco. Os números vêm de `aprendiz/engajamento.py` e entram na ficha (bloco `desempenho`) e no contexto do modelo:
+
+- **taxa de engajamento** = (likes + comentários + compartilhamentos) / views, e as taxas de cada um;
+- **views por dia** desde a publicação;
+- **pontuação 0–100**: 60% views (escala log, 100 mil = 0, 10 milhões = 100) + 40% engajamento (0% a 20%).
+
+Filtro padrão: **580 mil views** e **5% de engajamento** (`APRENDIZ_MIN_VIEWS` e `APRENDIZ_MIN_ENGAJAMENTO` no `.env`). O corte de views veio da revisão de dez/2026: os 7 vídeos marcados como `erro` tinham todos menos de 570 mil views, e os 13 `ok` tinham 583 mil ou mais. O engajamento não separou os dois grupos (os `erro` tinham até taxa mediana maior), por isso ele entra só como piso contra views sem reação.
+
+- `processar`, `analisar` e `rodar` pulam os vídeos abaixo do filtro e listam o motivo em `ignorados_baixo_desempenho`. Use `--todos` para analisar mesmo assim, ou `--min-views` / `--min-engajamento` para mudar o corte numa execução.
+- `adicionar` mostra a pontuação e se o vídeo entra na análise.
+- `ferramentas/ranquear_candidatos.py` aplica o mesmo filtro e ordena os candidatos pela pontuação.
+- `calibrar` compara as métricas dos vídeos revisados como `ok` e `erro` e sugere um novo mínimo de views. Rode depois de cada revisão:
+
+```bash
+python -m aprendiz revisar --arquivo revisoes.csv
+python -m aprendiz calibrar
+```
+
 ## Análise em lote (Batch API)
 
 `analisar --batch` manda os vídeos pendentes num lote da Message Batches API: **metade do preço**, com resposta em até 24 h (em geral menos de 1 h). Cada execução primeiro recebe os lotes que terminaram, salva as fichas e só então envia os vídeos que ainda faltam. Vídeos que já estão num lote aberto não são enviados de novo, e os que falharam voltam para a fila na próxima execução.
@@ -67,6 +87,8 @@ Critério para avançar à fase 2: fichas corretas em pelo menos 80% da revisão
 - `APRENDIZ_MODELO`: modelo da análise (padrão `claude-haiku-5-5`, o mais barato). Se o acerto da revisão ficar baixo, compare com `claude-sonnet-5-5` ou `claude-opus-5-5`.
 - `APRENDIZ_WHISPER`: `tiny`, `base`, `small` (padrão) ou `medium`. Maior é mais preciso e mais lento.
 - `APRENDIZ_DADOS`: pasta dos dados (padrão `./dados`).
+- `APRENDIZ_MIN_VIEWS`: mínimo de views para entrar na análise (padrão `580000`).
+- `APRENDIZ_MIN_ENGAJAMENTO`: mínimo de (likes + comentários + compartilhamentos) / views (padrão `0.05`).
 
 ## Limites
 

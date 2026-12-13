@@ -6,3 +6,6 @@ APRENDIZ_MODELO=claude-haiku-5-5
 APRENDIZ_DADOS=./dados
 # Tamanho do Whisper: tiny, base, small, medium
 APRENDIZ_WHISPER=small
+# Filtro de desempenho: mínimo de views e de engajamento ((likes+comentários+compartilhamentos)/views)
+APRENDIZ_MIN_VIEWS=580000
+APRENDIZ_MIN_ENGAJAMENTO=0.05

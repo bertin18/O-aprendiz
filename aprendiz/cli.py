@@ -7,6 +7,7 @@
   python -m aprendiz rodar         processar + analisar
   python -m aprendiz exportar      fichas em JSON + planilha CSV para revisão manual
   python -m aprendiz revisar ID ok|erro
+  python -m aprendiz calibrar      métricas dos revisados ok x erro e mínimo de views sugerido
   python -m aprendiz status        contagens, custo por vídeo e acerto da revisão
 """
 import argparse
@@ -15,10 +16,10 @@ import json
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from . import db, midia
-from .config import DADOS, MODELO
+from . import db, engajamento, midia
+from .config import DADOS, MIN_ENGAJAMENTO, MIN_VIEWS, MODELO
+from .ficha import Desempenho, Ficha, Medidas, Metricas
 from .relatorio import gerar_html
-from .ficha import Ficha, Medidas, Metricas
 
 
 def out(obj):
@@ -36,10 +37,31 @@ def cmd_adicionar(a):
             vid = midia.id_do_video(url)
             meta = {} if a.sem_metadados or not url.startswith("http") else midia.metadados(url)
             db.upsert_video(con, id=vid, url=url, nicho=a.nicho, **meta)
-            res.append({"id": vid, "ok": True, "views": meta.get("views")})
+            ind = engajamento.de_video(con.execute("SELECT * FROM videos WHERE id=?", (vid,)).fetchone())
+            recusa = engajamento.motivo_recusa(ind)
+            res.append({"id": vid, "ok": True, "views": ind["views"], "engajamento": ind["taxa_engajamento"],
+                        "pontuacao": ind["pontuacao"], "entra_na_analise": recusa is None, "motivo": recusa})
         except Exception as e:
             res.append({"url": url, "ok": False, "erro": str(e)[:300]})
-    out({"adicionados": res})
+    out({"adicionados": res, "entram_na_analise": sum(r.get("entra_na_analise", False) for r in res),
+         "filtro": {"min_views": MIN_VIEWS, "min_engajamento": MIN_ENGAJAMENTO}})
+
+
+def _priorizar(linhas, a):
+    """Ordena por pontuação (mais forte primeiro) e separa os que não passam no filtro de desempenho.
+
+    Com --todos, ninguém é barrado: só a ordem muda. Devolve (aprovados até --limite, ignorados).
+    """
+    aprovados, ignorados = [], []
+    for v in linhas:
+        ind = engajamento.de_video(v)
+        recusa = None if a.todos else engajamento.motivo_recusa(ind, a.min_views, a.min_engajamento)
+        if recusa:
+            ignorados.append({"id": v["id"], "motivo": recusa})
+        else:
+            aprovados.append((ind["pontuacao"], v))
+    aprovados.sort(key=lambda p: p[0], reverse=True)
+    return [v for _, v in aprovados][: a.limite], ignorados
 
 
 def _processar_um(con, v):
@@ -53,8 +75,8 @@ def _processar_um(con, v):
 
 def cmd_processar(a):
     con = db.conectar()
-    pend = con.execute("SELECT * FROM videos WHERE status IN ('novo','erro') AND id NOT IN (SELECT video_id FROM midia) LIMIT ?",
-                       (a.limite,)).fetchall()
+    pend, ignorados = _priorizar(con.execute(
+        "SELECT * FROM videos WHERE status IN ('novo','erro') AND id NOT IN (SELECT video_id FROM midia)").fetchall(), a)
     res = []
     for v in pend:
         try:
@@ -62,7 +84,7 @@ def cmd_processar(a):
         except Exception as e:
             db.marcar(con, v["id"], "erro", f"processar: {e}"[:500])
             res.append({"id": v["id"], "ok": False, "erro": str(e)[:300]})
-    out({"processados": res})
+    out({"processados": res, "ignorados_baixo_desempenho": ignorados})
 
 
 def _carregar(con, vid):
@@ -78,6 +100,7 @@ def _salvar(con, vid, v, medidas, analise, uso):
     ficha = Ficha(
         video_id=vid, url=v["url"], nicho=v["nicho"],
         metricas=Metricas(**{k: v[k] for k in ("views", "likes", "comentarios", "compartilhamentos")}),
+        desempenho=Desempenho(**engajamento.de_video(v)),
         medidas=Medidas(**medidas), analise=analise,
     )
     db.salvar_ficha(con, vid, ficha.model_dump(), uso["modelo"], uso["tokens_entrada"], uso["tokens_saida"], uso["custo_usd"])
@@ -100,10 +123,13 @@ def _analisar_um(vid, modelo, simular):
 
 
 def _pendentes(con, a):
+    """Vídeos prontos para análise, do mais forte para o mais fraco. Devolve (ids, ignorados)."""
     filtro = "" if a.refazer else "AND id NOT IN (SELECT video_id FROM fichas)"
-    ids = [r[0] for r in con.execute(
-        f"SELECT id FROM videos WHERE id IN (SELECT video_id FROM midia) {filtro} LIMIT ?", (a.limite,))]
-    return [i for i in ids if i not in db.videos_em_lotes_abertos(con)]
+    em_lote = db.videos_em_lotes_abertos(con)
+    linhas = [v for v in con.execute(f"SELECT * FROM videos WHERE id IN (SELECT video_id FROM midia) {filtro}")
+              if v["id"] not in em_lote]
+    aprovados, ignorados = _priorizar(linhas, a)
+    return [v["id"] for v in aprovados], ignorados
 
 
 def _resumo(res):
@@ -140,7 +166,8 @@ def cmd_analisar_lote(a):
     con = db.conectar()
     recebidos, _ = _receber_lotes(con)
     itens = []
-    for vid in _pendentes(con, a):
+    pendentes, ignorados = _pendentes(con, a)
+    for vid in pendentes:
         v, m = _carregar(con, vid)
         itens.append((vid, v, m, midia.medir(v["duracao_s"], m["cortes"], m["transcricao"])))
     enviados = lote.enviar(con, itens, a.modelo) if itens else []
@@ -151,6 +178,7 @@ def cmd_analisar_lote(a):
         print(json.dumps({"aguardando": rodando}, ensure_ascii=False), file=sys.stderr)
     rodando = lote.abertos(con)
     out({"recebidos": recebidos, **_resumo(recebidos), "lotes_enviados": enviados, "lotes_abertos": rodando,
+         "ignorados_baixo_desempenho": ignorados,
          "dica": "Rode de novo `analisar --batch` mais tarde para receber os lotes abertos." if rodando else None})
 
 
@@ -158,7 +186,7 @@ def cmd_analisar(a):
     if a.batch and not a.simular:
         return cmd_analisar_lote(a)
     con = db.conectar()
-    ids = _pendentes(con, a)
+    ids, ignorados = _pendentes(con, a)
     res = []
     with ThreadPoolExecutor(max_workers=a.paralelo) as pool:
         futs = {pool.submit(_analisar_um, vid, a.modelo, a.simular): vid for vid in ids}
@@ -169,7 +197,7 @@ def cmd_analisar(a):
             except Exception as e:
                 db.marcar(con, vid, "erro", f"analisar: {e}"[:500])
                 res.append({"id": vid, "ok": False, "erro": str(e)[:300]})
-    out({"analisados": res, **_resumo(res)})
+    out({"analisados": res, **_resumo(res), "ignorados_baixo_desempenho": ignorados})
 
 
 def cmd_rodar(a):
@@ -186,8 +214,11 @@ def cmd_exportar(a):
         f = json.loads(r["ficha"])
         (pasta / f"{r['video_id']}.json").write_text(json.dumps(f, ensure_ascii=False, indent=2), encoding="utf-8")
         an, me = f["analise"], f["medidas"]
+        de = f.get("desempenho") or engajamento.indicadores(**{k: f["metricas"][k] for k in
+                                                              ("views", "likes", "comentarios", "compartilhamentos")})
         linhas.append({
             "video_id": r["video_id"], "url": f["url"], "tema": an["tema"], "views": f["metricas"]["views"],
+            "engajamento": de["taxa_engajamento"], "pontuacao": de["pontuacao"],
             "duracao_s": me["duracao_s"], "cortes_por_min": me["cortes_por_minuto"],
             "tipo_gancho": an["gancho"]["tipo"], "gancho_fala": an["gancho"]["fala"],
             "gancho_texto": an["gancho"]["texto_na_tela"], "formato": an["estrutura"]["formato"],
@@ -226,6 +257,44 @@ def cmd_revisar(a):
     out({"video_id": a.video_id, "revisao": a.resultado if n else None, "ok": bool(n)})
 
 
+def cmd_calibrar(a):
+    """Compara as métricas dos vídeos revisados como ok e como erro e sugere o mínimo de views."""
+    import statistics
+
+    con = db.conectar()
+    linhas = con.execute("SELECT v.*, f.revisao FROM videos v JOIN fichas f ON f.video_id=v.id "
+                         "WHERE f.revisao IN ('ok','erro')").fetchall()
+    if not linhas:
+        sys.exit("Nenhuma ficha revisada. Use: revisar --arquivo revisoes.csv")
+    grupos = {"ok": [], "erro": []}
+    for v in linhas:
+        grupos[v["revisao"]].append(engajamento.de_video(v))
+
+    def resumo(inds):
+        if not inds:
+            return {"videos": 0}
+
+        def med(k):
+            vals = [i[k] for i in inds if i[k] is not None]
+            return statistics.median(vals) if vals else None
+
+        return {"videos": len(inds), "views_min": min(i["views"] for i in inds), "views_mediana": med("views"),
+                "engajamento_mediano": med("taxa_engajamento"), "compartilhamentos_medianos": med("taxa_compartilhamentos"),
+                "views_por_dia_mediana": med("views_por_dia"), "pontuacao_mediana": med("pontuacao")}
+
+    pares = [(engajamento.de_video(v)["views"], v["revisao"] == "ok") for v in linhas]
+    corte = engajamento.melhor_corte_views(pares)
+    atual = [(v >= MIN_VIEWS) == ok for v, ok in pares]
+    out({
+        "ok": resumo(grupos["ok"]), "erro": resumo(grupos["erro"]),
+        "filtro_atual": {"min_views": MIN_VIEWS, "min_engajamento": MIN_ENGAJAMENTO,
+                         "acuracia_do_corte_de_views": round(sum(atual) / len(atual), 3)},
+        "sugestao": corte,
+        "dica": (f"Para usar a sugestão, ponha APRENDIZ_MIN_VIEWS={corte['min_views_sugerido']} no .env."
+                 if corte and corte["min_views_sugerido"] != MIN_VIEWS else None),
+    })
+
+
 def cmd_status(a):
     con = db.conectar()
     st = dict(con.execute("SELECT status, COUNT(*) FROM videos GROUP BY status").fetchall())
@@ -262,11 +331,16 @@ def main(argv=None):
         s.add_argument("--simular", action="store_true", help="Ficha falsa, sem chamar o modelo (teste do pipeline)")
         s.add_argument("--batch", action="store_true", help="Analisa em lote (Batch API): metade do preço, resposta em até 24 h")
         s.add_argument("--esperar", action="store_true", help="Com --batch: espera os lotes terminarem e já salva as fichas")
+        s.add_argument("--todos", action="store_true", help="Não barra vídeos de baixo desempenho (só ordena pela pontuação)")
+        s.add_argument("--min-views", type=int, default=MIN_VIEWS, help=f"Mínimo de views (padrão {MIN_VIEWS})")
+        s.add_argument("--min-engajamento", type=float, default=MIN_ENGAJAMENTO,
+                       help=f"Mínimo de (likes+comentários+compartilhamentos)/views (padrão {MIN_ENGAJAMENTO})")
 
     sub.add_parser("exportar").set_defaults(f=cmd_exportar)
     s = sub.add_parser("revisar"); s.set_defaults(f=cmd_revisar)
     s.add_argument("video_id", nargs="?"); s.add_argument("resultado", nargs="?", choices=["ok", "erro"])
     s.add_argument("--arquivo", help="CSV baixado da página de revisão")
+    sub.add_parser("calibrar", help="Compara métricas de ok x erro e sugere o mínimo de views").set_defaults(f=cmd_calibrar)
     sub.add_parser("status").set_defaults(f=cmd_status)
 
     a = p.parse_args(argv)

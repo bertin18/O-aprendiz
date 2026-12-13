@@ -90,10 +90,23 @@ class Metricas(_Base):
     compartilhamentos: int | None = None
 
 
+class Desempenho(_Base):
+    """Calculado por código a partir das métricas (aprendiz/engajamento.py)."""
+    views: int
+    taxa_engajamento: float = Field(description="(likes + comentários + compartilhamentos) / views")
+    taxa_likes: float
+    taxa_comentarios: float
+    taxa_compartilhamentos: float
+    idade_dias: float | None
+    views_por_dia: int | None
+    pontuacao: float = Field(description="0-100: 60% views (escala log, 100 mil a 10 mi) + 40% engajamento (0 a 20%)")
+
+
 class Ficha(_Base):
     video_id: str
     url: str
     nicho: str | None
     metricas: Metricas
+    desempenho: Desempenho | None = None
     medidas: Medidas
     analise: AnaliseVideo
